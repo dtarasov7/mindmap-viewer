@@ -1,0 +1,354 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Mindmap Viewer</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        [hidden] {
+            display: none !important;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+            background: #f6f8fa;
+            overflow: hidden;
+        }
+
+        .toolbar {
+            background: #24292e;
+            color: white;
+            padding: 15px 20px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            box-shadow: 0 2px 4px rgba(0, 0, 0, 0.1);
+            min-height: 60px;
+            gap: 16px;
+        }
+
+        .toolbar h1 {
+            margin: 0;
+            font-size: 18px;
+            font-weight: 600;
+            min-width: 120px;
+        }
+
+        .toolbar-buttons {
+            display: flex;
+            gap: 15px;
+            align-items: center;
+            flex-wrap: wrap;
+            justify-content: flex-end;
+        }
+
+        .toolbar-meta {
+            display: flex;
+            flex-direction: column;
+            align-items: flex-end;
+            gap: 4px;
+        }
+
+        .shortcut-hint {
+            font-size: 12px;
+            color: rgba(255, 255, 255, 0.72);
+            white-space: nowrap;
+        }
+
+        .toolbar a,
+        .toolbar button {
+            color: #58a6ff;
+            text-decoration: none;
+            font-size: 14px;
+            background: none;
+            border: none;
+            cursor: pointer;
+            padding: 5px 10px;
+            border-radius: 4px;
+            transition: background 0.2s;
+        }
+
+        .toolbar a:hover,
+        .toolbar button:hover {
+            background: rgba(255, 255, 255, 0.1);
+        }
+
+        #settings-toggle {
+            background: #0366d6;
+            color: white;
+            padding: 6px 12px;
+            border-radius: 6px;
+        }
+
+        #settings-toggle:hover {
+            background: #0256c7;
+        }
+
+        .settings-panel {
+            position: absolute;
+            top: 60px;
+            right: -350px;
+            width: 350px;
+            height: calc(100vh - 60px);
+            background: #ffffff;
+            box-shadow: -2px 0 8px rgba(0, 0, 0, 0.15);
+            transition: right 0.3s ease;
+            z-index: 1000;
+            overflow-y: auto;
+        }
+
+        .settings-panel.active {
+            right: 0;
+        }
+
+        .settings-header {
+            background: #f6f8fa;
+            padding: 15px 20px;
+            border-bottom: 1px solid #e1e4e8;
+            font-weight: 600;
+            font-size: 16px;
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+        }
+
+        .settings-content {
+            padding: 20px;
+        }
+
+        .setting-group {
+            margin-bottom: 25px;
+        }
+
+        .setting-label {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            margin-bottom: 8px;
+            font-size: 14px;
+            color: #24292e;
+            font-weight: 500;
+        }
+
+        .setting-value {
+            background: #f6f8fa;
+            padding: 2px 8px;
+            border-radius: 4px;
+            font-family: monospace;
+            font-size: 12px;
+            color: #0366d6;
+            min-width: 45px;
+            text-align: center;
+        }
+
+        .setting-slider {
+            width: 100%;
+            height: 6px;
+            -webkit-appearance: none;
+            appearance: none;
+            background: #e1e4e8;
+            border-radius: 3px;
+            outline: none;
+        }
+
+        .setting-slider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 16px;
+            height: 16px;
+            background: #0366d6;
+            cursor: pointer;
+            border-radius: 50%;
+        }
+
+        .setting-slider::-moz-range-thumb {
+            width: 16px;
+            height: 16px;
+            background: #0366d6;
+            cursor: pointer;
+            border-radius: 50%;
+            border: none;
+        }
+
+        .settings-description {
+            font-size: 12px;
+            color: #586069;
+            margin-top: 5px;
+        }
+
+        .reset-button {
+            width: 100%;
+            padding: 10px;
+            background: #f6f8fa;
+            border: 1px solid #e1e4e8;
+            border-radius: 6px;
+            color: #24292e;
+            font-size: 14px;
+            cursor: pointer;
+            transition: background 0.2s;
+            margin-top: 20px;
+        }
+
+        .reset-button:hover {
+            background: #e1e4e8;
+        }
+
+        .close-settings {
+            background: none;
+            border: none;
+            font-size: 20px;
+            cursor: pointer;
+            color: #586069;
+            padding: 0;
+            width: 24px;
+            height: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+        }
+
+        .close-settings:hover {
+            color: #24292e;
+        }
+
+        #markmap-container {
+            width: 100vw;
+            height: calc(100vh - 60px);
+            background: white;
+            position: relative;
+        }
+
+        .loading {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: calc(100vh - 60px);
+            font-size: 18px;
+            color: #666;
+        }
+
+        .error {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            height: calc(100vh - 60px);
+            padding: 20px;
+        }
+
+        .error-content {
+            background: #ffebee;
+            color: #c62828;
+            padding: 30px;
+            border-radius: 8px;
+            border-left: 4px solid #c62828;
+            max-width: 600px;
+        }
+
+        svg {
+            width: 100%;
+            height: 100%;
+        }
+
+        .markmap-foreign pre {
+            background: #f6f8fa;
+            padding: 8px;
+            border-radius: 4px;
+            font-size: 12px;
+            overflow-x: auto;
+            margin: 4px 0;
+        }
+
+        .markmap-foreign code {
+            font-family: "Courier New", Courier, monospace;
+            color: #24292e;
+        }
+    </style>
+</head>
+<body>
+    <div class="toolbar">
+        <h1 id="filename">Loading...</h1>
+        <div class="toolbar-buttons">
+            <div class="toolbar-meta">
+                <span class="shortcut-hint" id="fold-status">All levels are expanded. Keys: 2-5 set visible depth, 0 expands all</span>
+                <span class="shortcut-hint" id="presentation-status">Presentation mode off. Press N/P after enabling it</span>
+            </div>
+            <button id="zoom-in" type="button">Zoom In</button>
+            <button id="zoom-out" type="button">Zoom Out</button>
+            <button id="fit" type="button">Fit</button>
+            <button id="presentation-toggle" type="button">Presentation</button>
+            <button id="settings-toggle" type="button">Settings</button>
+            <a href="/api/source" id="raw-link" target="_blank" rel="noreferrer">View Raw</a>
+        </div>
+    </div>
+
+    <div id="markmap-container">
+        <div class="loading">Loading mind map...</div>
+    </div>
+
+    <div class="settings-panel" id="settings-panel">
+        <div class="settings-header">
+            <span>Markmap Settings</span>
+            <button class="close-settings" id="close-settings" type="button">&times;</button>
+        </div>
+        <div class="settings-content">
+            <div class="setting-group">
+                <div class="setting-label">
+                    <span>Animation Duration</span>
+                    <span class="setting-value" id="duration-value">0</span>
+                </div>
+                <input type="range" class="setting-slider" id="duration-slider" min="0" max="2000" value="0" step="100">
+                <div class="settings-description">How long animations take in milliseconds</div>
+            </div>
+
+            <div class="setting-group">
+                <div class="setting-label">
+                    <span>Wrap Width</span>
+                    <span class="setting-value" id="wrapWidth-value">28</span>
+                </div>
+                <input type="range" class="setting-slider" id="wrapWidth-slider" min="4" max="150" value="28" step="1">
+                <div class="settings-description">Browser-side wrap width for non-root nodes in characters</div>
+            </div>
+
+            <div class="setting-group">
+                <div class="setting-label">
+                    <span>Node Min Height</span>
+                    <span class="setting-value" id="nodeMinHeight-value">20</span>
+                </div>
+                <input type="range" class="setting-slider" id="nodeMinHeight-slider" min="10" max="50" value="20" step="2">
+                <div class="settings-description">Minimum height of each node</div>
+            </div>
+
+            <div class="setting-group">
+                <div class="setting-label">
+                    <span>Vertical Spacing</span>
+                    <span class="setting-value" id="spacingVertical-value">10</span>
+                </div>
+                <input type="range" class="setting-slider" id="spacingVertical-slider" min="5" max="30" value="10" step="1">
+                <div class="settings-description">Vertical distance between branches</div>
+            </div>
+
+            <div class="setting-group">
+                <div class="setting-label">
+                    <span>Horizontal Spacing</span>
+                    <span class="setting-value" id="spacingHorizontal-value">70</span>
+                </div>
+                <input type="range" class="setting-slider" id="spacingHorizontal-slider" min="30" max="150" value="70" step="5">
+                <div class="settings-description">Horizontal distance between levels</div>
+            </div>
+
+            <button class="reset-button" id="reset-settings" type="button">Reset to Defaults</button>
+        </div>
+    </div>
+
+    <script src="/vendor/d3.min.js"></script>
+    <script src="/vendor/markmap-view.js"></script>
+    <script src="/vendor/markmap-lib.js"></script>
+    <script src="/app.js"></script>
+</body>
+</html>

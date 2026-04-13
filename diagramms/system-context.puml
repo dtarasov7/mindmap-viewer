@@ -1,0 +1,37 @@
+@startuml
+title Mindmap Viewer System Context
+
+left to right direction
+skinparam shadowing false
+skinparam packageStyle rectangle
+
+actor User
+actor BrowserUser as "Browser User"
+
+rectangle "Mindmap Viewer Project" {
+  rectangle "mindmap-viewer.py" as CLI
+  rectangle "TUI Viewer" as TUI
+  rectangle "Built-in Web Server" as WebServer
+  rectangle "Web Viewer" as WebViewer
+  rectangle "Parser and Tree Builder" as Parser
+}
+
+database "Mindmap Files\n.mm / .puml / .plant / .plunt" as Files
+rectangle "Terminal" as Terminal
+rectangle "Browser" as Browser
+
+User --> CLI : run command
+CLI --> Files : read source file
+CLI --> Parser : parse source
+Parser --> CLI : Node tree
+CLI --> TUI : start interactive mode
+TUI --> Terminal : render mindmap
+User --> Terminal : navigate and present
+
+BrowserUser --> CLI : run with --web
+CLI --> WebServer : start HTTP server
+WebServer --> Browser : serve HTML, JS, JSON, source
+Browser --> WebViewer : run client-side rendering
+WebViewer --> BrowserUser : interactive graphical mindmap
+
+@enduml

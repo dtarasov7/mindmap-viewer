@@ -1,0 +1,33 @@
+@startuml
+title TUI Mindmap Rendering Sequence
+
+skinparam shadowing false
+
+actor User
+participant "mindmap-viewer.py" as CLI
+participant "parse_file()" as ParseFile
+participant "Format Detector" as Detect
+participant "Specific Parser" as Parser
+participant "MindmapViewer" as Viewer
+participant "Scene Builder" as Scene
+participant "curses" as Curses
+participant Terminal
+
+User -> CLI : run FILE
+CLI -> ParseFile : parse_file(path)
+ParseFile -> Detect : detect_format(path, text)
+Detect --> ParseFile : markmap or plantuml
+ParseFile -> Parser : parse source text
+Parser --> ParseFile : Node tree
+ParseFile --> CLI : root, source_format
+CLI -> Viewer : create viewer(root, options)
+CLI -> Curses : wrapper(viewer.run)
+loop each input event
+  Curses -> Viewer : draw / key event
+  Viewer -> Scene : build scene from tree and state
+  Scene --> Viewer : positioned texts and connectors
+  Viewer -> Terminal : render current frame
+  User -> Terminal : arrows, fold, presentation, fit
+end
+
+@enduml

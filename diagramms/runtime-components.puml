@@ -1,0 +1,40 @@
+@startuml
+title Mindmap Viewer Runtime Components
+
+skinparam shadowing false
+skinparam componentStyle rectangle
+
+package "CLI Runtime" {
+  [Argument Parser] as ArgParser
+  [Format Detection] as FormatDetection
+  [Markmap Parser] as MarkmapParser
+  [PlantUML Parser] as PlantumlParser
+  [Shared Node Tree] as NodeTree
+  [MindmapViewer State] as ViewerState
+  [Scene Builder] as SceneBuilder
+  [TUI Renderer] as TuiRenderer
+  [Dump Renderer] as DumpRenderer
+  [Web Payload Builder] as PayloadBuilder
+  [HTTP Handler] as HttpHandler
+}
+
+package "Web Assets" {
+  [index.html] as IndexHtml
+  [app.js] as AppJs
+}
+
+ArgParser --> FormatDetection
+FormatDetection --> MarkmapParser : markmap input
+FormatDetection --> PlantumlParser : plantuml input
+MarkmapParser --> NodeTree
+PlantumlParser --> NodeTree
+NodeTree --> ViewerState
+ViewerState --> SceneBuilder
+SceneBuilder --> TuiRenderer
+SceneBuilder --> DumpRenderer
+NodeTree --> PayloadBuilder
+PayloadBuilder --> HttpHandler
+IndexHtml --> HttpHandler
+AppJs --> HttpHandler
+
+@enduml

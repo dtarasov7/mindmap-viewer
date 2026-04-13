@@ -1,0 +1,37 @@
+@startuml
+title Системный контекст Mindmap Viewer
+
+left to right direction
+skinparam shadowing false
+skinparam packageStyle rectangle
+
+actor User as "Пользователь"
+actor BrowserUser as "Пользователь браузера"
+
+rectangle "Проект Mindmap Viewer" {
+  rectangle "mindmap-viewer.py" as CLI
+  rectangle "TUI Viewer" as TUI
+  rectangle "Встроенный Web Server" as WebServer
+  rectangle "Web Viewer" as WebViewer
+  rectangle "Парсер и построитель дерева" as Parser
+}
+
+database "Файлы mindmap\n.mm / .puml / .plant / .plunt" as Files
+rectangle "Терминал" as Terminal
+rectangle "Браузер" as Browser
+
+User --> CLI : запускает команду
+CLI --> Files : читает исходный файл
+CLI --> Parser : разбирает источник
+Parser --> CLI : дерево Node
+CLI --> TUI : запускает интерактивный режим
+TUI --> Terminal : отображает mindmap
+User --> Terminal : навигация и presentation mode
+
+BrowserUser --> CLI : запускает с --web
+CLI --> WebServer : поднимает HTTP server
+WebServer --> Browser : отдает HTML, JS, JSON и source
+Browser --> WebViewer : выполняет client-side rendering
+WebViewer --> BrowserUser : интерактивный графический mindmap
+
+@enduml

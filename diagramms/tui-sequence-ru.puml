@@ -1,0 +1,33 @@
+@startuml
+title Последовательность отображения TUI Mindmap
+
+skinparam shadowing false
+
+actor User as "Пользователь"
+participant "mindmap-viewer.py" as CLI
+participant "parse_file()" as ParseFile
+participant "Определение формата" as Detect
+participant "Специализированный парсер" as Parser
+participant "MindmapViewer" as Viewer
+participant "Построитель Scene" as Scene
+participant "curses" as Curses
+participant Terminal as "Терминал"
+
+User -> CLI : запускает FILE
+CLI -> ParseFile : parse_file(path)
+ParseFile -> Detect : detect_format(path, text)
+Detect --> ParseFile : markmap или plantuml
+ParseFile -> Parser : разбирает source text
+Parser --> ParseFile : дерево Node
+ParseFile --> CLI : root, source_format
+CLI -> Viewer : создает viewer(root, options)
+CLI -> Curses : wrapper(viewer.run)
+loop каждое событие ввода
+  Curses -> Viewer : draw / key event
+  Viewer -> Scene : строит scene из дерева и state
+  Scene --> Viewer : позиционированные тексты и связи
+  Viewer -> Terminal : рендерит текущий кадр
+  User -> Terminal : стрелки, fold, presentation, fit
+end
+
+@enduml

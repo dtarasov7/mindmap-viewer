@@ -1,0 +1,34 @@
+@startuml
+title Web Mindmap Rendering Sequence
+
+skinparam shadowing false
+
+actor User
+participant "mindmap-viewer.py" as CLI
+participant "parse_file()" as ParseFile
+participant "Web Payload Builder" as Payload
+participant "ThreadingHTTPServer" as Server
+participant Browser
+participant "index.html" as Html
+participant "app.js" as App
+participant "markmap runtime" as Markmap
+
+User -> CLI : run FILE --web
+CLI -> ParseFile : parse_file(path)
+ParseFile --> CLI : root, source_format
+CLI -> Payload : build JSON tree payload
+CLI -> Server : start host:port
+User -> Browser : open URL
+Browser -> Server : GET /
+Server --> Browser : index.html
+Browser -> Server : GET /app.js
+Server --> Browser : app.js
+Browser -> Server : GET /api/tree
+Server --> Browser : JSON tree payload
+Browser -> Html : create page shell
+Browser -> App : initialize viewer
+App -> Markmap : transform tree to visual map
+Markmap --> Browser : interactive SVG mindmap
+User -> Browser : zoom, fit, fold, presentation
+
+@enduml

@@ -1,0 +1,34 @@
+@startuml
+title Последовательность отображения Web Mindmap
+
+skinparam shadowing false
+
+actor User as "Пользователь"
+participant "mindmap-viewer.py" as CLI
+participant "parse_file()" as ParseFile
+participant "Построитель Web Payload" as Payload
+participant "ThreadingHTTPServer" as Server
+participant Browser as "Браузер"
+participant "index.html" as Html
+participant "app.js" as App
+participant "markmap runtime" as Markmap
+
+User -> CLI : запускает FILE --web
+CLI -> ParseFile : parse_file(path)
+ParseFile --> CLI : root, source_format
+CLI -> Payload : строит JSON payload дерева
+CLI -> Server : запускает host:port
+User -> Browser : открывает URL
+Browser -> Server : GET /
+Server --> Browser : index.html
+Browser -> Server : GET /app.js
+Server --> Browser : app.js
+Browser -> Server : GET /api/tree
+Server --> Browser : JSON payload дерева
+Browser -> Html : создает page shell
+Browser -> App : инициализирует viewer
+App -> Markmap : преобразует дерево в visual map
+Markmap --> Browser : интерактивный SVG mindmap
+User -> Browser : zoom, fit, fold, presentation
+
+@enduml
