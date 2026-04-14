@@ -2,7 +2,7 @@
 
 [![Python](https://img.shields.io/badge/Python-3.8%2B-blue?logo=python)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](CHANGELOG-rus.md)
+[![Version](https://img.shields.io/badge/version-1.1.0-blue.svg)](CHANGELOG-rus.md)
 
 ## Screenshots
 ![mindmap-viewer screenshot 1](images/mindmap-viewer1.png)
@@ -22,7 +22,7 @@ TUI-рендеринг выполняется полностью локальн�
 - Поддержка односторонней и двусторонней раскладки
 - Сворачивание по видимому уровню клавишами `2`, `3`, `4`, `5`
 - Возврат к полностью раскрытому виду по `0` или `Esc`
-- Режим презентации для веток второго уровня
+- Иерархический presentation mode в TUI и web
 - Горизонтальная и вертикальная прокрутка, если карта не помещается
 - Настраиваемая ширина переноса текста для обычных узлов и центральной темы
 - Поддержка hotkey как в английской, так и в русской раскладке клавиатуры
@@ -68,7 +68,7 @@ python3 mindmap-viewer.py FILE [--dump] [--web] [--presentation] [--host HOST] [
 - `--web`
   Запустить встроенный HTTP-сервер и открыть тот же mindmap в браузере как интерактивную SVG-схему.
 - `--presentation`
-  Сразу запустить presentation mode с фокусом на ветках второго уровня.
+  Сразу запустить иерархический presentation mode с фокусом на уровне `2`.
 - `--host HOST`
   Адрес / интерфейс для `--web`. Значение по умолчанию: `127.0.0.1`.
 - `--port PORT`
@@ -97,15 +97,16 @@ python3 mindmap-viewer.py FILE [--dump] [--web] [--presentation] [--host HOST] [
 ### Режимы отображения
 
 - `2`, `3`, `4`, `5`
-  Показать дерево до выбранной глубины.
+  В обычном режиме: показать дерево до выбранной глубины.
+  В presentation mode: переключить presentation-level на `2..5`.
 - `0` или `Esc`
   Полностью раскрыть карту и выйти из режима презентации.
 - `m` / `ь`
   Переключить режим презентации.
 - `n` / `т`
-  Следующая ветка второго уровня в режиме презентации.
+  Следующий узел текущего presentation-level в порядке дерева.
 - `p` / `з`
-  Предыдущая ветка второго уровня в режиме презентации.
+  Предыдущий узел текущего presentation-level в порядке дерева.
 
 ### Вид / раскладка
 
@@ -151,12 +152,13 @@ python3 mindmap-viewer.py FILE [--dump] [--web] [--presentation] [--host HOST] [
 ## Примечания
 
 - TUI-рендерер сделан так, чтобы быть визуально ближе к browser-style mindmap, чем к обычному списку с отступами, но это всё ещё терминальный renderer.
-- В интерактивном режиме активная ветка презентации выделяется полужирным.
+- В TUI presentation mode полужирным выделяется весь активный presentation-path.
 - `--dump` удобен для быстрой проверки без запуска curses-интерфейса.
 - `--web` не требует curses и не использует nginx: Python сам отдаёт HTML, JavaScript и JSON с распарсенным деревом.
 - Web viewer хранит browser-side JavaScript зависимости локально, поэтому может работать в изолированных средах без доступа в интернет.
 - В web-режиме настройка `Wrap Width` стартует со значения `--max-text-width` и влияет только на обычные узлы.
 - В web-режиме ширина центральной темы остаётся привязана к `--root-text-width`.
+- В web presentation mode текст и линии вне активного presentation-path и поддерева отображаются более бледно.
 
 
 ## Автор

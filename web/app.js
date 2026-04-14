@@ -22,8 +22,10 @@ These variables hold the long-lived browser state for the current page.
 - `sourceRoot`: original parsed tree after conversion to markmap format.
 - `currentRoot`: current visible tree after fold/presentation transformations.
 - `currentFoldLevel`: requested visible depth, or `null` when fully expanded.
-- `presentationMode`: whether only one level-2 branch is focused.
-- `presentationBranchIndex`: index of the currently active presentation branch.
+- `presentationMode`: whether hierarchical presentation mode is active.
+- `presentationBranchIndex`: index of the active level-2 branch.
+- `presentationFocusLevel`: current focus depth inside presentation mode.
+- `presentationChildIndices`: selected child indices for deeper presentation levels.
 - `renderVersion`: monotonically increasing token used to discard stale async renders.
 - `currentOptions`: markmap runtime options controlled by the settings panel.
 - `browserWrapWidth`: browser-side wrap width for non-root nodes in characters.
@@ -35,8 +37,10 @@ RU:
 - `sourceRoot`: исходное распарсенное дерево после преобразования в формат markmap.
 - `currentRoot`: текущее отображаемое дерево после fold/presentation-преобразований.
 - `currentFoldLevel`: запрошенная видимая глубина или `null`, если все раскрыто.
-- `presentationMode`: режим фокуса на одной ветке второго уровня.
-- `presentationBranchIndex`: индекс активной ветки в presentation mode.
+- `presentationMode`: включен ли иерархический presentation mode.
+- `presentationBranchIndex`: индекс активной ветки второго уровня.
+- `presentationFocusLevel`: текущая глубина фокуса в presentation mode.
+- `presentationChildIndices`: выбранные индексы дочерних узлов для более глубоких presentation-level.
 - `renderVersion`: возрастающий токен для отбрасывания устаревших async-рендеров.
 - `currentOptions`: runtime-настройки markmap, управляемые через settings panel.
 - `browserWrapWidth`: browser-side ширина переноса для некорневых узлов в символах.
@@ -48,6 +52,8 @@ let currentRoot = null;
 let currentFoldLevel = null;
 let presentationMode = false;
 let presentationBranchIndex = 0;
+let presentationFocusLevel = 2;
+let presentationChildIndices = {};
 let renderVersion = 0;
 let baseMaxTextWidth = 28;
 let baseRootTextWidth = 36;
@@ -404,34 +410,256 @@ function applyFoldLevel(node, foldLevel, depth = 1) {
 
 /*
 EN:
-Presentation mode keeps one level-2 branch fully visible and folds sibling
-branches at their top level. The browser mirrors the same concept that exists
-in TUI so both frontends feel consistent.
+Return every candidate index-path for one presentation level.
+Paths are expressed as child indices starting from the root children, so they
+remain stable even when the markmap tree is rebuilt from scratch.
 
 RU:
-Presentation mode оставляет полностью видимой одну ветку второго уровня и
-сворачивает соседние ветки на их верхнем уровне. Браузер повторяет ту же
-концепцию, что уже существует в TUI, чтобы оба frontend-а вели себя одинаково.
+Возвращает все candidate index-path для одного presentation-level.
+Путь задается индексами дочерних узлов начиная от детей корня, поэтому он
+остается стабильным даже если дерево markmap полностью пересобирается.
 */
-function applyPresentationMode(root) {
+function getPresentationCandidatePaths(root, targetLevel = presentationFocusLevel) {
+    const paths = [];
+
+    function walk(node, depth, indexPath) {
+        if (depth === targetLevel) {
+            paths.push(indexPath);
+            return;
+        }
+
+        (node.children || []).forEach((child, childIndex) => {
+            walk(child, depth + 1, [...indexPath, childIndex]);
+        });
+    }
+
+    walk(root, 1, []);
+    return paths;
+}
+
+function pathKey(indexPath) {
+    return indexPath.join("/");
+}
+
+function getCurrentPresentationIndexPath(root, targetLevel = presentationFocusLevel) {
+    if (!root) {
+        return [];
+    }
+
     const branches = root.children || [];
-    if (!branches.length) {
-        return root;
+    if (!branches.length || targetLevel < 2) {
+        return [];
     }
 
     presentationBranchIndex = ((presentationBranchIndex % branches.length) + branches.length) % branches.length;
+    const indexPath = [presentationBranchIndex];
+    let current = branches[presentationBranchIndex];
 
-    branches.forEach((branch, index) => {
-        if (!branch.payload) {
-            branch.payload = {};
+    for (let level = 3; level <= targetLevel; level += 1) {
+        const children = current.children || [];
+        if (!children.length) {
+            break;
         }
+        const currentIndex = ((presentationChildIndices[level] || 0) % children.length + children.length) % children.length;
+        presentationChildIndices[level] = currentIndex;
+        indexPath.push(currentIndex);
+        current = children[currentIndex];
+    }
 
-        if (index !== presentationBranchIndex && branch.children && branch.children.length > 0) {
-            branch.payload.fold = 1;
-        }
+    return indexPath;
+}
+
+function applyPresentationIndexPath(indexPath) {
+    if (!indexPath.length) {
+        return;
+    }
+
+    presentationBranchIndex = indexPath[0];
+    presentationChildIndices = {};
+    indexPath.slice(1).forEach((childIndex, index) => {
+        presentationChildIndices[index + 3] = childIndex;
     });
+}
+
+function getPresentationNodeByPath(root, indexPath) {
+    if (!root) {
+        return null;
+    }
+
+    let current = root;
+    for (const childIndex of indexPath) {
+        const children = current.children || [];
+        if (!children[childIndex]) {
+            return null;
+        }
+        current = children[childIndex];
+    }
+
+    return current;
+}
+
+function getPresentationPathNodes(root) {
+    if (!root) {
+        return [];
+    }
+
+    const indexPath = getCurrentPresentationIndexPath(root);
+    const pathNodes = [root];
+    let current = root;
+
+    for (const childIndex of indexPath) {
+        const children = current.children || [];
+        if (!children[childIndex]) {
+            break;
+        }
+        current = children[childIndex];
+        pathNodes.push(current);
+    }
+
+    return pathNodes;
+}
+
+function getActivePresentationNode(root, level = presentationFocusLevel) {
+    return getPresentationNodeByPath(root, getCurrentPresentationIndexPath(root, level));
+}
+
+function collectPresentationSubtree(node, bucket) {
+    if (!node) {
+        return;
+    }
+
+    bucket.add(node);
+    (node.children || []).forEach((child) => collectPresentationSubtree(child, bucket));
+}
+
+/*
+EN:
+Hierarchical presentation mode keeps visible:
+- the full ancestor path to the active node
+- the complete subtree of that active node
+Everything outside that area is folded at the highest possible point.
+
+RU:
+Иерархический presentation mode оставляет видимыми:
+- полный путь предков до активного узла
+- полное поддерево этого активного узла
+Все, что находится вне этой области, сворачивается в максимально верхней точке.
+*/
+function applyPresentationMode(root) {
+    const pathNodes = getPresentationPathNodes(root);
+    const activeNode = getActivePresentationNode(root);
+    if (!pathNodes.length || !activeNode) {
+        return root;
+    }
+
+    const allowedNodes = new Set(pathNodes);
+    collectPresentationSubtree(activeNode, allowedNodes);
+
+    function walk(node) {
+        if (!node || !(node.children || []).length) {
+            return;
+        }
+
+        if (!node.payload) {
+            node.payload = {};
+        }
+
+        if (!allowedNodes.has(node)) {
+            node.payload.fold = 1;
+            return;
+        }
+
+        delete node.payload.fold;
+        (node.children || []).forEach(walk);
+    }
+
+    walk(root);
 
     return root;
+}
+
+/*
+EN:
+Apply post-render visual emphasis for presentation mode.
+Text and connector lines on the active presentation path and in the active
+subtree stay fully opaque, while the remaining text and lines become softer.
+This mirrors the TUI behavior more closely.
+
+RU:
+Применяет post-render визуальное выделение для presentation mode.
+Текст и линии активного presentation-path и активного поддерева остаются
+полностью яркими, а остальной текст и линии становятся более бледными.
+Это ближе к поведению TUI.
+*/
+function applyPresentationStyling() {
+    if (!markmapInstance || !currentRoot) {
+        return;
+    }
+
+    const svg = document.getElementById("markmap-svg");
+    if (!svg) {
+        return;
+    }
+
+    const activeNode = presentationMode ? getActivePresentationNode(currentRoot) : null;
+    const activeNodes = new Set();
+    const activePaths = new Set();
+
+    if (presentationMode && activeNode) {
+        getPresentationPathNodes(currentRoot).forEach((node) => activeNodes.add(node));
+        collectPresentationSubtree(activeNode, activeNodes);
+        activeNodes.forEach((node) => {
+            if (node?.state?.path) {
+                activePaths.add(node.state.path);
+            }
+        });
+    }
+
+    svg.querySelectorAll("path.markmap-link").forEach((element) => {
+        const nodePath = element.getAttribute("data-path");
+        const shouldDimLine = Boolean(
+            presentationMode
+            && activeNode
+            && nodePath
+            && !activePaths.has(nodePath)
+        );
+        const lineOpacity = shouldDimLine ? "0.22" : "1";
+        element.style.opacity = lineOpacity;
+        element.style.strokeOpacity = lineOpacity;
+    });
+
+    svg.querySelectorAll("g.markmap-node").forEach((group) => {
+        const nodePath = group.getAttribute("data-path");
+        const shouldDimText = Boolean(
+            presentationMode
+            && activeNode
+            && nodePath
+            && !activePaths.has(nodePath)
+        );
+
+        const foreignObject = group.querySelector("foreignObject");
+        const foreignContent = foreignObject?.querySelector("div");
+        const line = group.querySelector("line");
+        const circle = group.querySelector("circle");
+
+        if (foreignObject) {
+            foreignObject.style.opacity = shouldDimText ? "0.42" : "1";
+        }
+        if (foreignContent) {
+            foreignContent.style.opacity = shouldDimText ? "0.42" : "1";
+        }
+        if (line) {
+            const lineOpacity = shouldDimText ? "0.22" : "1";
+            line.style.opacity = lineOpacity;
+            line.style.strokeOpacity = lineOpacity;
+        }
+        if (circle) {
+            const circleOpacity = shouldDimText ? "0.22" : "1";
+            circle.style.opacity = circleOpacity;
+            circle.style.strokeOpacity = circleOpacity;
+            circle.style.fillOpacity = circleOpacity;
+        }
+    });
 }
 
 /*
@@ -484,7 +712,7 @@ function updateFoldStatus() {
     }
 
     if (presentationMode) {
-        status.textContent = "Presentation mode: the active level-2 branch is fully expanded, the others are folded to level 2";
+        status.textContent = `Presentation mode at level ${presentationFocusLevel}. Keys 2-5 change focus depth, N/P move across that level`;
     } else if (currentFoldLevel === null) {
         status.textContent = "All levels are expanded. Keys: 2-5 set visible depth, 0 expands all";
     } else if (currentFoldLevel <= 1) {
@@ -511,21 +739,23 @@ function updatePresentationStatus() {
     }
 
     if (!presentationMode) {
-        status.textContent = "Presentation mode off. Press N/P after enabling it";
+        status.textContent = "Presentation mode off. Press M to enable it, then use 2-5 and N/P";
         button.textContent = "Presentation";
         return;
     }
 
-    const branches = sourceRoot?.children || [];
-    if (!branches.length) {
-        status.textContent = "Presentation mode on, but there are no level-2 branches";
+    const candidatePaths = getPresentationCandidatePaths(sourceRoot);
+    const currentPath = pathKey(getCurrentPresentationIndexPath(sourceRoot));
+    const currentIndex = Math.max(0, candidatePaths.findIndex((item) => pathKey(item) === currentPath));
+    const activeNode = getActivePresentationNode(sourceRoot);
+    if (!candidatePaths.length || !activeNode) {
+        status.textContent = `Presentation mode on, but there are no level-${presentationFocusLevel} nodes`;
         button.textContent = "Exit Presentation";
         return;
     }
 
-    const currentBranch = branches[presentationBranchIndex];
-    const branchTitle = currentBranch?.content || `Branch ${presentationBranchIndex + 1}`;
-    status.textContent = `Presentation: branch ${presentationBranchIndex + 1}/${branches.length} - ${branchTitle}. Keys: N next, P previous`;
+    const branchTitle = activeNode.content || `Node ${currentIndex + 1}`;
+    status.textContent = `Presentation L${presentationFocusLevel}: ${currentIndex + 1}/${candidatePaths.length} - ${branchTitle}. Keys: N next, P previous`;
     button.textContent = "Exit Presentation";
 }
 
@@ -636,22 +866,22 @@ function waitForNextFrame() {
 
 /*
 EN:
-In presentation mode the active branch should stay visually centered vertically.
+In presentation mode the active focus node should stay visually centered vertically.
 This helper locates the corresponding SVG group and adjusts the transform after
-rendering so the focused branch is easier to present.
+rendering so the focused node is easier to present.
 
 RU:
-В presentation mode активная ветка должна оставаться вертикально по центру.
+В presentation mode активный фокусный узел должен оставаться вертикально по центру.
 Этот helper находит соответствующую SVG-группу и после рендеринга корректирует
-transform так, чтобы фокусную ветку было удобнее показывать.
+transform так, чтобы фокусный узел было удобнее показывать.
 */
 function centerPresentationBranchVertically() {
     if (!presentationMode || !markmapInstance || !currentRoot) {
         return;
     }
 
-    const branch = currentRoot.children?.[presentationBranchIndex];
-    if (!branch || typeof markmapInstance.findElement !== "function") {
+    const activeNode = getActivePresentationNode(currentRoot);
+    if (!activeNode || typeof markmapInstance.findElement !== "function") {
         return;
     }
 
@@ -661,7 +891,7 @@ function centerPresentationBranchVertically() {
             return;
         }
 
-        const elementInfo = markmapInstance.findElement(branch);
+        const elementInfo = markmapInstance.findElement(activeNode);
         if (!elementInfo?.g) {
             return;
         }
@@ -690,7 +920,7 @@ function centerPresentationBranchVertically() {
             y: currentTransform.y + deltaY,
         });
     } catch (error) {
-        console.error("Error centering presentation branch:", error);
+        console.error("Error centering presentation node:", error);
     }
 }
 
@@ -738,6 +968,7 @@ async function updateMarkmap() {
 
     updateFoldStatus();
     updatePresentationStatus();
+    applyPresentationStyling();
 
     if (savedTransform) {
         applyTransform(savedTransform);
@@ -751,6 +982,7 @@ async function updateMarkmap() {
     }
 
     centerPresentationBranchVertically();
+    applyPresentationStyling();
 }
 
 /*
@@ -884,7 +1116,9 @@ function togglePresentationMode() {
 
     presentationMode = !presentationMode;
     if (presentationMode) {
+        presentationFocusLevel = 2;
         presentationBranchIndex = 0;
+        presentationChildIndices = {};
     }
 
     updateMarkmap();
@@ -892,23 +1126,61 @@ function togglePresentationMode() {
 
 /*
 EN:
-Move the presentation focus to the next or previous level-2 branch.
+Change the active focus depth inside hierarchical presentation mode.
+If the current path does not reach that depth, the request is rejected and the
+viewer keeps the previous focus level.
 
 RU:
-Перемещает фокус presentation mode на следующую или предыдущую ветку
-второго уровня.
+Меняет активную глубину фокуса в иерархическом presentation mode.
+Если текущий путь не достигает этой глубины, запрос отклоняется и viewer
+оставляет предыдущий presentation-level.
+*/
+function setPresentationLevel(level) {
+    if (!presentationMode || !sourceRoot) {
+        return;
+    }
+
+    const previousLevel = presentationFocusLevel;
+    presentationFocusLevel = level;
+    const activeNode = getActivePresentationNode(sourceRoot);
+    const currentPath = getCurrentPresentationIndexPath(sourceRoot);
+    if (!activeNode || currentPath.length < level - 1) {
+        presentationFocusLevel = previousLevel;
+        updatePresentationStatus();
+        return;
+    }
+
+    updateMarkmap();
+}
+
+/*
+EN:
+Move the presentation focus to the next or previous node of the currently
+selected presentation level. The traversal is global for that level, so
+crossing a parent boundary moves into the next section instead of looping
+inside the current parent only.
+
+RU:
+Перемещает фокус presentation mode к следующему или предыдущему узлу текущего
+presentation-level. Обход глобален для выбранной глубины, поэтому переход
+через границу родителя ведет в следующий раздел, а не зацикливается внутри
+одного родителя.
 */
 function stepPresentationBranch(direction) {
     if (!presentationMode || !sourceRoot) {
         return;
     }
 
-    const branches = sourceRoot.children || [];
-    if (!branches.length) {
+    const candidatePaths = getPresentationCandidatePaths(sourceRoot);
+    if (!candidatePaths.length) {
         return;
     }
 
-    presentationBranchIndex = (presentationBranchIndex + direction + branches.length) % branches.length;
+    const currentPath = pathKey(getCurrentPresentationIndexPath(sourceRoot));
+    const currentIndex = candidatePaths.findIndex((item) => pathKey(item) === currentPath);
+    const baseIndex = currentIndex >= 0 ? currentIndex : 0;
+    const newIndex = (baseIndex + direction + candidatePaths.length) % candidatePaths.length;
+    applyPresentationIndexPath(candidatePaths[newIndex]);
     updateMarkmap();
 }
 
@@ -932,6 +1204,8 @@ function toggleFoldLevel(level) {
 
     if (presentationMode) {
         presentationMode = false;
+        presentationFocusLevel = 2;
+        presentationChildIndices = {};
     }
 
     if (currentFoldLevel === null) {
@@ -969,7 +1243,11 @@ function initializeKeyboardShortcuts() {
 
         if (["2", "3", "4", "5"].includes(event.key)) {
             event.preventDefault();
-            toggleFoldLevel(Number(event.key));
+            if (presentationMode) {
+                setPresentationLevel(Number(event.key));
+            } else {
+                toggleFoldLevel(Number(event.key));
+            }
             return;
         }
 
@@ -980,6 +1258,9 @@ function initializeKeyboardShortcuts() {
             event.preventDefault();
             currentFoldLevel = null;
             presentationMode = false;
+            presentationFocusLevel = 2;
+            presentationBranchIndex = 0;
+            presentationChildIndices = {};
             updateMarkmap();
             return;
         }
@@ -1074,7 +1355,9 @@ async function loadViewer() {
             throw new Error("No valid mindmap content found in source");
         }
         presentationMode = Boolean(meta.start_presentation) && (sourceRoot.children || []).length > 0;
+        presentationFocusLevel = 2;
         presentationBranchIndex = 0;
+        presentationChildIndices = {};
         currentRoot = buildRenderedRoot();
 
         const svg = document.getElementById("markmap-svg");

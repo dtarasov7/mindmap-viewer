@@ -30,7 +30,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Iterable
 
-__VERSION__ = "1.0.0"
+__VERSION__ = "1.1.0"
 __AUTHOR__ = "Tarasov Dmitry"
 
 NODE_ID = 0
@@ -979,6 +979,10 @@ class MindmapViewer:
         self.current_fold_level: int | None = None
         self.presentation_mode = False
         self.presentation_branch_index = 0
+        self.presentation_focus_level = 2
+        self.presentation_child_indices: dict[int, int] = {}
+        self._presentation_path_cache: list[Node] | None = None
+        self._presentation_subtree_ids_cache: set[int] | None = None
         # EN: One-line footer message and "fit on next draw" flag.
         # RU: Однострочное сообщение в footer и флаг "fit при следующем draw".
         self.status_message = ""
@@ -995,6 +999,131 @@ class MindmapViewer:
         self.presentation_branch_index %= len(branches)
         return branches[self.presentation_branch_index]
 
+    def _invalidate_presentation_cache(self) -> None:
+        self._presentation_path_cache = None
+        self._presentation_subtree_ids_cache = None
+
+    def _presentation_path_nodes(self) -> list[Node]:
+        if self._presentation_path_cache is not None:
+            return self._presentation_path_cache
+
+        path = [self.root]
+        branches = self.presentation_branches
+        if not branches:
+            self._presentation_path_cache = path
+            return path
+
+        self.presentation_branch_index %= len(branches)
+        current = branches[self.presentation_branch_index]
+        path.append(current)
+
+        for level in range(3, self.presentation_focus_level + 1):
+            if not current.children:
+                break
+            index = self.presentation_child_indices.get(level, 0) % len(current.children)
+            self.presentation_child_indices[level] = index
+            current = current.children[index]
+            path.append(current)
+
+        self._presentation_path_cache = path
+        return path
+
+    def active_presentation_node_at_level(self, level: int) -> Node | None:
+        path = self._presentation_path_nodes()
+        if 1 <= level <= len(path):
+            return path[level - 1]
+        return None
+
+    def active_presentation_node(self) -> Node | None:
+        return self.active_presentation_node_at_level(self.presentation_focus_level)
+
+    def _presentation_siblings(self, level: int | None = None) -> list[Node]:
+        target_level = level or self.presentation_focus_level
+        if target_level == 2:
+            return self.presentation_branches
+        parent = self.active_presentation_node_at_level(target_level - 1)
+        return parent.children if parent else []
+
+    def _presentation_candidate_paths(self, level: int | None = None) -> list[tuple[int, ...]]:
+        target_level = level or self.presentation_focus_level
+        paths: list[tuple[int, ...]] = []
+
+        def walk(node: Node, depth: int, index_path: tuple[int, ...]) -> None:
+            if depth == target_level:
+                paths.append(index_path)
+                return
+            for child_index, child in enumerate(node.children):
+                walk(child, depth + 1, index_path + (child_index,))
+
+        walk(self.root, 1, ())
+        return paths
+
+    def _current_presentation_index_path(self, level: int | None = None) -> tuple[int, ...]:
+        target_level = level or self.presentation_focus_level
+        if target_level < 2 or not self.presentation_branches:
+            return ()
+
+        branch_count = len(self.presentation_branches)
+        self.presentation_branch_index %= branch_count
+        path = [self.presentation_branch_index]
+        current = self.presentation_branches[self.presentation_branch_index]
+
+        for current_level in range(3, target_level + 1):
+            if not current.children:
+                break
+            child_index = self.presentation_child_indices.get(current_level, 0) % len(current.children)
+            self.presentation_child_indices[current_level] = child_index
+            path.append(child_index)
+            current = current.children[child_index]
+
+        return tuple(path)
+
+    def _apply_presentation_index_path(self, index_path: tuple[int, ...]) -> None:
+        if not index_path:
+            return
+
+        self.presentation_branch_index = index_path[0]
+        self.presentation_child_indices.clear()
+        for level, child_index in enumerate(index_path[1:], start=3):
+            self.presentation_child_indices[level] = child_index
+        self._invalidate_presentation_cache()
+
+    def _presentation_position(self, level: int | None = None) -> tuple[int, int]:
+        target_level = level or self.presentation_focus_level
+        candidate_paths = self._presentation_candidate_paths(target_level)
+        if not candidate_paths:
+            return 0, 0
+        current_path = self._current_presentation_index_path(target_level)
+        try:
+            index = candidate_paths.index(current_path)
+        except ValueError:
+            index = 0
+        return index + 1, len(candidate_paths)
+
+    def _collect_subtree_ids(self, node: Node, target: set[int]) -> None:
+        target.add(node.node_id)
+        for child in node.children:
+            self._collect_subtree_ids(child, target)
+
+    def _presentation_subtree_ids(self) -> set[int]:
+        if self._presentation_subtree_ids_cache is not None:
+            return self._presentation_subtree_ids_cache
+
+        active = self.active_presentation_node()
+        subtree_ids: set[int] = set()
+        if active is not None:
+            self._collect_subtree_ids(active, subtree_ids)
+        self._presentation_subtree_ids_cache = subtree_ids
+        return subtree_ids
+
+    def _presentation_status_text(self) -> str:
+        active = self.active_presentation_node()
+        if active is None:
+            return f"Presentation level {self.presentation_focus_level} has no nodes"
+        position, total = self._presentation_position()
+        title = active.content.replace("\n", " / ")
+        return f"Presentation L{self.presentation_focus_level} {position}/{total}: {title}"
+
     #
     # EN:
     # Fold and presentation are mutually exclusive high-level view modes.
@@ -1009,6 +1138,7 @@ class MindmapViewer:
     def toggle_fold_level(self, level: int) -> None:
         if self.presentation_mode:
             self.presentation_mode = False
+            self._invalidate_presentation_cache()
 
         if self.current_fold_level is None:
             self.current_fold_level = level
@@ -1023,6 +1153,10 @@ class MindmapViewer:
     def reset_view_mode(self) -> None:
         self.current_fold_level = None
         self.presentation_mode = False
+        self.presentation_focus_level = 2
+        self.presentation_branch_index = 0
+        self.presentation_child_indices.clear()
+        self._invalidate_presentation_cache()
         self.status_message = "Expanded all levels"
         self.pending_fit = True
 
@@ -1033,22 +1167,53 @@ class MindmapViewer:
 
         self.presentation_mode = not self.presentation_mode
         if self.presentation_mode:
+            self.presentation_focus_level = 2
             self.presentation_branch_index = 0
-            self.status_message = "Presentation mode enabled"
+            self.presentation_child_indices.clear()
+            self._invalidate_presentation_cache()
+            self.status_message = self._presentation_status_text()
         else:
+            self._invalidate_presentation_cache()
             self.status_message = "Presentation mode disabled"
         self.pending_fit = True
 
-    def step_presentation(self, direction: int) -> None:
-        branches = self.presentation_branches
-        if not self.presentation_mode or not branches:
+    def set_presentation_level(self, level: int) -> None:
+        if not self.presentation_mode:
             self.status_message = "Presentation mode is not active"
             return
 
-        self.presentation_branch_index = (self.presentation_branch_index + direction) % len(branches)
-        branch = self.active_presentation_branch()
-        title = branch.content.replace("\n", " / ") if branch else ""
-        self.status_message = f"Presentation branch: {title}"
+        previous_level = self.presentation_focus_level
+        self.presentation_focus_level = level
+        self._invalidate_presentation_cache()
+        active = self.active_presentation_node()
+        if active is None or len(self._presentation_path_nodes()) < level:
+            self.presentation_focus_level = previous_level
+            self._invalidate_presentation_cache()
+            self.status_message = f"No level-{level} nodes under current presentation path"
+            return
+
+        self.status_message = self._presentation_status_text()
+        self.pending_fit = True
+
+    def step_presentation(self, direction: int) -> None:
+        if not self.presentation_mode:
+            self.status_message = "Presentation mode is not active"
+            return
+
+        candidate_paths = self._presentation_candidate_paths()
+        if not candidate_paths:
+            self.status_message = f"No presentation nodes at level {self.presentation_focus_level}"
+            return
+
+        current_path = self._current_presentation_index_path()
+        try:
+            current_index = candidate_paths.index(current_path)
+        except ValueError:
+            current_index = 0
+
+        new_index = (current_index + direction) % len(candidate_paths)
+        self._apply_presentation_index_path(candidate_paths[new_index])
+        self.status_message = self._presentation_status_text()
         self.pending_fit = True
 
     def zoom_in(self) -> None:
@@ -1079,7 +1244,7 @@ class MindmapViewer:
     # RU:
     # Политика раскрытия дерева централизована здесь.
     # - листья никогда не считаются "раскрытыми", потому что у них нет детей
-    # - presentation mode раскрывает только активную ветку второго уровня
+    # - hierarchical presentation mode раскрывает путь до фокусного узла и все его потомки
     # - fold mode раскрывает узлы только пока `depth < current_fold_level`
     #
     def _should_expand(self, node: Node, depth: int) -> bool:
@@ -1087,12 +1252,9 @@ class MindmapViewer:
             return False
 
         if self.presentation_mode:
-            active = self.active_presentation_branch()
-            if depth == 1:
-                return True
-            if depth == 2:
-                return node.node_id == (active.node_id if active else None)
-            return True
+            path_ids = {item.node_id for item in self._presentation_path_nodes()}
+            subtree_ids = self._presentation_subtree_ids()
+            return node.node_id in path_ids or node.node_id in subtree_ids
 
         if self.current_fold_level is None:
             return True
@@ -1564,10 +1726,10 @@ class MindmapViewer:
         )
 
     def _target_center_y(self, scene: Scene) -> int:
-        # EN: In presentation mode we center the active branch; otherwise we center the root.
-        # RU: В presentation mode центрируем активную ветку; иначе центрируем корень.
+        # EN: In presentation mode we center the active focus node; otherwise we center the root.
+        # RU: В presentation mode центрируем активный фокусный узел; иначе центрируем корень.
         if self.presentation_mode:
-            active = self.active_presentation_branch()
+            active = self.active_presentation_node()
             if active and active.node_id in scene.node_boxes:
                 _, y, _, h, _ = scene.node_boxes[active.node_id]
                 return y + (h // 2)
@@ -1656,8 +1818,8 @@ class MindmapViewer:
         title_parts = [self.file_path.name, self.source_format]
         title_parts.append(self.layout_mode)
         if self.presentation_mode:
-            branches = self.presentation_branches
-            title_parts.append(f"presentation {self.presentation_branch_index + 1}/{max(1, len(branches))}")
+            position, total = self._presentation_position()
+            title_parts.append(f"presentation L{self.presentation_focus_level} {position}/{max(1, total)}")
         elif self.current_fold_level is not None:
             title_parts.append(f"level {self.current_fold_level}")
         else:
@@ -1666,8 +1828,9 @@ class MindmapViewer:
         title = " | ".join(title_parts)
         stdscr.addnstr(0, 0, title.ljust(width), width - 1, curses.A_REVERSE)
 
-        active_node = self.active_presentation_branch()
+        active_node = self.active_presentation_node()
         active_node_id = active_node.node_id if active_node else None
+        active_path_ids = {node.node_id for node in self._presentation_path_nodes()} if self.presentation_mode else set()
 
         for (x, y), mask in scene.line_masks.items():
             screen_x = x - self.offset_x
@@ -1689,7 +1852,7 @@ class MindmapViewer:
             attrs = curses.A_NORMAL
             if curses.has_colors():
                 attrs |= curses.color_pair(1 + ((depth - 1) % 6))
-            if node_id == active_node_id:
+            if node_id == active_node_id or node_id in active_path_ids:
                 attrs |= curses.A_BOLD
             elif depth == 1:
                 attrs |= curses.A_BOLD
@@ -1701,7 +1864,7 @@ class MindmapViewer:
         help_text = (
             self.status_message
             if self.status_message
-            else "q quit | arrows/hjkl scroll | 2-5 levels | 0 expand | m presentation | n/p next-prev | +/- spacing | f fit"
+            else "q quit | arrows/hjkl scroll | 2-5 levels/focus | 0 expand | m presentation | n/p next-prev | +/- spacing | f fit"
         )
         stdscr.addnstr(height - 1, 0, help_text.ljust(width), width - 1, curses.A_REVERSE)
         stdscr.refresh()
@@ -1798,7 +1961,10 @@ class MindmapViewer:
             elif key in ("0", "\x1b"):
                 self.reset_view_mode()
             elif key in ("2", "3", "4", "5"):
-                self.toggle_fold_level(int(key))
+                if self.presentation_mode:
+                    self.set_presentation_level(int(key))
+                else:
+                    self.toggle_fold_level(int(key))
 
 
 def parse_file(path: Path) -> tuple[Node, str]:
@@ -1878,7 +2044,7 @@ def main() -> int:
     parser.add_argument(
         "--presentation",
         action="store_true",
-        help="Start in presentation mode for second-level branches [TUI, web]",
+        help="Start in hierarchical presentation mode with focus at level 2 [TUI, web]",
     )
     parser.add_argument("--host", default="127.0.0.1", help="Host/interface to bind (default: 127.0.0.1) [web]")
     parser.add_argument("--port", type=int, default=8000, help="TCP port to bind (default: 8000) [web]")
@@ -1933,8 +2099,11 @@ def main() -> int:
     if args.presentation:
         if viewer.presentation_branches:
             viewer.presentation_mode = True
+            viewer.presentation_focus_level = 2
             viewer.presentation_branch_index = 0
-            viewer.status_message = "Presentation mode enabled"
+            viewer.presentation_child_indices.clear()
+            viewer._invalidate_presentation_cache()
+            viewer.status_message = viewer._presentation_status_text()
             viewer.pending_fit = True
         else:
             viewer.status_message = "Presentation mode requires second-level branches"

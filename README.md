@@ -3,7 +3,7 @@
 
 [![Python](https://img.shields.io/badge/Python-3.8%2B-blue?logo=python)](https://www.python.org/)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
-[![Version](https://img.shields.io/badge/version-1.0.0-blue.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.1.0-blue.svg)](CHANGELOG.md)
 
 ## Screenshots
 ![mindmap-viewer screenshot 1](images/mindmap-viewer1.png)
@@ -23,7 +23,7 @@ The TUI renderer is fully local and implemented in Python. The project also incl
 - Support for both one-sided and two-sided layouts
 - Folding by visible depth with keys `2`, `3`, `4`, `5`
 - Reset to fully expanded view with `0` or `Esc`
-- Presentation mode for second-level branches
+- Hierarchical presentation mode in TUI and web
 - Horizontal and vertical scrolling when the map does not fit
 - Configurable text wrapping width for regular nodes and the root node
 - Hotkeys supported in both English and Russian keyboard layouts
@@ -69,7 +69,7 @@ python3 mindmap-viewer.py FILE [--dump] [--web] [--presentation] [--host HOST] [
 - `--web`
   Start the built-in HTTP server and open the same mindmap in a browser as an interactive SVG scene.
 - `--presentation`
-  Start immediately in presentation mode, focusing on second-level branches.
+  Start immediately in hierarchical presentation mode with focus at level `2`.
 - `--host HOST`
   Host / interface for `--web`. Default: `127.0.0.1`.
 - `--port PORT`
@@ -98,15 +98,16 @@ python3 mindmap-viewer.py FILE [--dump] [--web] [--presentation] [--host HOST] [
 ### View Modes
 
 - `2`, `3`, `4`, `5`
-  Show nodes up to the selected depth.
+  In normal mode: show nodes up to the selected depth.
+  In presentation mode: change the presentation focus level to `2..5`.
 - `0` or `Esc`
   Expand all levels and exit presentation mode.
 - `m` / `ь`
   Toggle presentation mode.
 - `n` / `т`
-  Next second-level branch in presentation mode.
+  Next node of the current presentation level in tree order.
 - `p` / `з`
-  Previous second-level branch in presentation mode.
+  Previous node of the current presentation level in tree order.
 
 ### Layout / View
 
@@ -152,12 +153,13 @@ For PlantUML mindmaps, inline `\n` inside node text is converted to line breaks 
 ## Notes
 
 - The TUI renderer is designed to feel closer to a browser-style mindmap than a plain indented outline, but it is still a terminal renderer.
-- In interactive mode, the active presentation branch is emphasized with bold text.
+- In TUI presentation mode, the active presentation path is emphasized with bold text.
 - `--dump` is useful for quick validation without entering curses mode.
 - `--web` does not need curses and does not rely on nginx: Python serves the HTML, JavaScript, and parsed tree JSON directly.
 - The web viewer vendors its browser-side JavaScript dependencies locally, so it can work in isolated environments without internet access.
 - In web mode, the `Wrap Width` setting starts from `--max-text-width` and affects only non-root nodes.
 - In web mode, the central topic width stays tied to `--root-text-width`.
+- In web presentation mode, text and lines outside the active presentation path and subtree are rendered more softly.
 
 ## Author
 
